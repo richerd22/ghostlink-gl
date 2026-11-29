@@ -12,7 +12,7 @@
 // (a trycloudflare.com link under 24 h old). Otherwise: not reachable right now. Entries from before #111 have no
 // box / number / label and still work.
 const Finder = (() => {
-  const ROLES = ['dj', 'photo', 'vj', 'lights', 'tech', 'manager'];
+  const ROLES = ['dj', 'photo', 'vj', 'lights', 'tech', 'manager', 'fx']; // fx: Nov 29 (NEXT DROP big for CO2 / confetti)
   const LIVE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/;
   const NAME = /^[a-z0-9][a-z0-9-]{1,23}$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
