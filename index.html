@@ -15,6 +15,11 @@
 .ways p { margin: 0 0 10px; }
 .ways p:last-child { margin-bottom: 0; }
 .demo { border-top: 1px solid var(--line); margin-top: 28px; padding-top: 4px; }
+#lastBox { border: 1px solid var(--line); padding: 16px; margin: 0 0 20px; }
+#lastBox p { margin: 0 0 10px; } #lastBox p:last-child { margin-bottom: 0; }
+#byName { display: flex; gap: 8px; flex-wrap: wrap; }
+#byName input { font: inherit; background: none; color: inherit; border: 1px solid var(--line); padding: 10px 12px; min-width: 0; flex: 1 1 160px; }
+#byName button { font: inherit; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -38,6 +43,13 @@
 </div>
 <div id="looking"><p class="small">Looking for a GHOST LINK on this Wi-Fi…</p></div>
 <div id="notFound">
+  <!-- Dec 5: the last known address stays findable. The box this phone opened last time: where it last checked in
+       (from here.json) and how long ago. A button, never opened by itself: it may be another Wi-Fi. -->
+  <div id="lastBox" hidden>
+    <p class="big" id="lastText"></p>
+    <p><a class="button" id="lastGo"></a></p>
+    <p class="small" id="lastSub"></p>
+  </div>
   <p class="big">No GHOST LINK on this Wi-Fi yet. Here's how to reach it.</p>
   <ol class="ways">
     <li><b>ON THE BOX'S OWN WI-FI</b>
@@ -47,7 +59,10 @@
       <p>If the box was set up on the venue's Wi-Fi, stay on it and open:</p>
       <p><a class="button" href="http://ghostlink.local/">OPEN GHOSTLINK.LOCAL</a></p>
       <p class="small">Some phones and guest Wi-Fi can't open .local names. <a href="https://ghostlink.cold.fyi/help/faq.html#ghostlink-local-won-t-open">What to do then</a>.</p>
-      <div id="lastSeen"></div></li>
+      </li>
+    <li><b>BY ITS NAME</b>
+      <p>Every box has a name (tap GHOST LINK at the top of its dashboard to see it). Type it to see where it was last seen:</p>
+      <form id="byName"><input id="unitName" aria-label="The box's name" placeholder="ghostlink" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="24"><button type="submit" class="button">FIND IT</button></form></li>
     <li><b>WITH THE HARD STOP APP</b>
       <p>Running HARD STOP at the booth? The app looks for GHOST LINK by itself and tells you which Wi-Fi to join. <a href="https://ghostlink.cold.fyi/help/hard-stop.html">How they work together</a>.</p></li>
   </ol>
@@ -58,42 +73,58 @@
   </div>
   <p class="small">Stuck? <a href="https://ghostlink.cold.fyi/help/">GHOST LINK help</a>.</p>
 </div>
+<script src="finder.js"></script>
 <script>
 (async () => {
   const $ = id => document.getElementById(id);
   const done = () => { $('looking').hidden = true; };
+  $('byName').addEventListener('submit', e => {
+    e.preventDefault();
+    const n = $('unitName').value.trim().toLowerCase().replace(/^.*gl\.cold\.fyi\//, '').replace(/[^a-z0-9-]/g, '');
+    if (n) location.href = '/' + n;
+  });
+  let hereFile = null;
   try {
     const ctl = new AbortController(); setTimeout(() => ctl.abort(), 6000);
+    // each look-up fails by itself: a venue that blocks one of them still gets what the other knows
     const [here, ip] = await Promise.all([
-      fetch('https://raw.githubusercontent.com/richerd22/ghostlink-gl/main/here.json?t=' + Math.floor(Date.now() / 60000), { cache: 'no-store', signal: ctl.signal }).then(r => r.ok ? r.json() : null),
-      fetch('https://api.ipify.org?format=json', { cache: 'no-store', signal: ctl.signal }).then(r => r.json()).then(j => j.ip),
+      fetch('https://raw.githubusercontent.com/richerd22/ghostlink-gl/main/here.json?t=' + Math.floor(Date.now() / 60000), { cache: 'no-store', signal: ctl.signal }).then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch('https://api.ipify.org?format=json', { cache: 'no-store', signal: ctl.signal }).then(r => r.json()).then(j => j.ip).catch(() => null),
     ]);
-    const boxes = Object.values((here && here.boxes) || {}).filter(b => b.lan && b.net && Date.now() - (b.seen || 0) < 8 * 3600 * 1000);
-    if (!ip || !boxes.length || !crypto.subtle) return done();
+    hereFile = here;
+    const boxes = Object.entries((here && here.boxes) || {}).map(([name, b]) => Object.assign({ name }, b)).filter(b => b.lan && b.net && Date.now() - (b.seen || 0) < 8 * 3600 * 1000);
+    if (!ip || !boxes.length || !crypto.subtle) throw 0; // nothing to match: the last known address and the instructions
     const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(ip), 'PBKDF2', false, ['deriveBits']);
     const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode('ghostlink-here-v1'), iterations: 100000 }, key, 128);
     const net = [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('');
     const mine = boxes.filter(b => b.net === net && /^[0-9.]{7,15}$/.test(b.lan));
-    if (!mine.length) return done();
+    if (!mine.length) throw 0;
     const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     $('foundList').innerHTML = mine.map(b => `<p><a class="button" href="http://${b.lan}/">OPEN${mine.length > 1 ? ' ' + esc((b.label ? b.label + ' · ' : '') + b.room).toUpperCase() : ' THE DASHBOARD'}</a></p>`).join('');
     $('foundText').textContent = mine.length > 1 ? 'GHOST LINK is on this Wi-Fi (' + mine.length + ' rooms).' : 'GHOST LINK is on this Wi-Fi.';
     $('found').hidden = false; $('notFound').hidden = true;
     // One box on this Wi-Fi: just open it (Richard: "make it ezpz to get into"). A tap on STAY cancels.
-    try { localStorage.setItem('gl-last', JSON.stringify({ lan: mine[0].lan, at: Date.now() })); } catch (e) {}
+    try { localStorage.setItem('gl-last', JSON.stringify({ lan: mine[0].lan, at: Date.now(), name: mine[0].name })); } catch (e) {}
     if (mine.length === 1 && !/[?&]stay\b/.test(location.search)) {
       const go = setTimeout(() => { location.href = 'http://' + mine[0].lan + '/'; }, 1500);
       $('foundText').innerHTML = 'GHOST LINK is on this Wi-Fi. Opening it… <a href="?stay" id="stay">STAY HERE</a>';
       $('stay').addEventListener('click', e => { e.preventDefault(); clearTimeout(go); $('foundText').textContent = 'GHOST LINK is on this Wi-Fi.'; });
     }
   } catch (e) { /* offline or blocked: the normal instructions stay */ }
-  // Not found online (no internet here, or the box hasn't checked in): offer where it was last time on this phone.
+  // Not on this Wi-Fi as far as we can tell (no internet here, the venue has two lines out, the box hasn't checked
+  // in from here yet): the box this phone opened last time, where it last checked in and how long ago.
   try {
     const last = JSON.parse(localStorage.getItem('gl-last') || 'null');
-    if (last && $('found').hidden && /^[0-9.]{7,15}$/.test(last.lan)) {
-      const p = document.createElement('p'); p.className = 'small';
-      p.innerHTML = 'Last time this phone found it at <a href="http://' + last.lan + '/">' + last.lan + '</a>. Same Wi-Fi as then? Tap that.';
-      $('lastSeen').appendChild(p);
+    if (last && $('found').hidden) {
+      const l = last.name ? Finder.last(hereFile, last.name, Date.now()) : null;
+      const lan = l ? l.lan : /^[0-9.]{7,15}$/.test(last.lan || '') ? last.lan : null;
+      if (lan) {
+        $('lastText').textContent = l ? l.title + ' was last seen ' + l.ago + ', at ' + l.lan + '.'
+          : 'Last time this phone opened GHOST LINK: ' + lan + (typeof last.at === 'number' ? ' (' + Finder.ago(Date.now() - last.at) + ')' : '') + '.';
+        $('lastGo').href = 'http://' + lan + '/'; $('lastGo').textContent = 'OPEN ' + lan;
+        $('lastSub').textContent = 'That works when this phone is on the same Wi-Fi as the box.' + (last.name ? ' gl.cold.fyi/' + last.name + ' always says where it was last seen.' : '');
+        $('lastBox').hidden = false;
+      }
     }
   } catch (e) {}
   done();

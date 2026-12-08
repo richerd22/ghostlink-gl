@@ -62,7 +62,7 @@
     const r = Finder.route({ path: location.pathname, search: location.search, here, watch, net, now: Date.now() });
     $('unit').textContent = r.title;
     if (r.kind === 'lan') {
-      try { const m = /^http:\/\/([0-9.]{7,15})\//.exec(r.url); if (m) localStorage.setItem('gl-last', JSON.stringify({ lan: m[1], at: Date.now() })); } catch (e) {}
+      try { const m = /^http:\/\/([0-9.]{7,15})\//.exec(r.url); if (m) localStorage.setItem('gl-last', JSON.stringify({ lan: m[1], at: Date.now(), name: r.name })); } catch (e) {}
       $('msg').textContent = 'On this Wi-Fi. Opening…';
       $('sub').textContent = 'If nothing happens, tap ' + OPEN[r.what] + '.';
       return go(r.url, OPEN[r.what], true);
@@ -83,6 +83,16 @@
       $('sub').textContent = "It isn't live right now. The link works again when that box is on this Wi-Fi or on WATCH FROM HOME.";
       return;
     }
+    if (r.last) {
+      // Dec 5: not on this Wi-Fi as far as we can tell (or the venue has more than one line out), but the box did
+      // check in: say where and how long ago, and let a tap try it. Never opened by itself.
+      $('msg').textContent = r.title + ' was last seen ' + r.last.ago + '.';
+      $('sub').textContent = 'At ' + r.last.lan + ' on its Wi-Fi. On that same Wi-Fi? Tap the button. Anywhere else, this link works when WATCH FROM HOME is on.';
+      $('go').href = r.last.url; $('go').textContent = 'OPEN ' + r.last.lan; $('go').hidden = false;
+      try { localStorage.setItem('gl-last', JSON.stringify({ lan: r.last.lan, at: r.last.seen, name: r.name })); } catch (e) {}
+      $('how').hidden = false;
+      return;
+    }
     $('msg').textContent = r.title + " isn't reachable right now.";
     $('sub').textContent = 'This link works again when ' + r.title + ' is live: on this Wi-Fi, or with WATCH FROM HOME on.';
     $('how').hidden = false; lastSeen();
@@ -95,7 +105,7 @@
       const last = JSON.parse(localStorage.getItem('gl-last') || 'null');
       if (!last || !/^[0-9.]{7,15}$/.test(last.lan)) return;
       const a = document.createElement('a'); a.href = 'http://' + last.lan + '/'; a.textContent = last.lan;
-      $('last').append('Last time this phone found it at ', a, '. Same Wi-Fi as then? Tap that.');
+      $('last').append('Last time this phone found it at ', a, typeof last.at === 'number' ? ' (' + Finder.ago(Date.now() - last.at) + ')' : '', '. Same Wi-Fi as then? Tap that.');
       $('last').hidden = false;
     } catch (e) {}
   }

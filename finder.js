@@ -18,6 +18,33 @@ const Finder = (() => {
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   const TOKEN = /^[A-Za-z0-9_-]{10,1500}\.[A-Za-z0-9_-]{40,200}$/;
   const HERE_FOR = 8 * 3600 * 1000, LIVE_FOR = 24 * 3600 * 1000;
+  const LAST_FOR = 7 * 24 * 3600 * 1000; // a last known address is still worth a tap for a week (it says how old it is)
+  const LAN = /^[0-9.]{7,15}$/;
+
+  /** "just now", "2 min ago", "3 h ago", "yesterday", "4 days ago" (pure). */
+  function ago(ms) {
+    const m = Math.floor(Math.max(0, ms) / 60000);
+    if (m < 1) return 'just now';
+    if (m < 60) return m + ' min ago';
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + ' h ago';
+    const d = Math.floor(h / 24);
+    return d === 1 ? 'yesterday' : d + ' days ago';
+  }
+
+  /**
+   * Dec 5 (51, Dec 4: "impossible to find, including thru gl.cold.fyi"): where a unit was last seen, whatever Wi-Fi
+   * this phone is on. The box's address on its Wi-Fi from here.json, with how long ago it checked in. Never opened
+   * by itself (it may be another Wi-Fi): the page offers it as a button that says its age. null when the unit has
+   * no address on file, or the last one is over a week old.
+   * @return {lan, seen, ago, url, title}
+   */
+  function last(here, name, now, restPath) {
+    now = now || Date.now();
+    const e = entry(here, String(name || '').toLowerCase(), null);
+    if (!e || !LAN.test(e.lan || '') || typeof e.seen !== 'number' || now - e.seen > LAST_FOR || e.seen > now + 600000) return null;
+    return { lan: e.lan, seen: e.seen, ago: ago(now - e.seen), url: 'http://' + e.lan + (restPath || '/'), title: title(String(name).toLowerCase(), e) };
+  }
 
   /** The JSON inside a share token (not checked: the box checks the signature), or null. */
   function tokenBody(token) {
@@ -96,7 +123,10 @@ const Finder = (() => {
       return { kind: 'lan', name: p.name, title: t, what: p.what, url: 'http://' + h.lan + rest(p) };
     if (w && w.url && LIVE.test(w.url) && now - (w.since || 0) < LIVE_FOR)
       return { kind: 'live', name: p.name, title: t, what: p.what, url: w.url.replace(/\/$/, '') + rest(p) };
-    return { kind: 'off', name: p.name, title: t, what: p.what };
+    // not on this Wi-Fi as far as we can tell, and no live link: say where it was last seen, and when (Dec 5)
+    const l = h && LAN.test(h.lan || '') && typeof h.seen === 'number' && now - h.seen <= LAST_FOR && h.seen <= now + 600000
+      ? { lan: h.lan, seen: h.seen, ago: ago(now - h.seen), url: 'http://' + h.lan + rest(p) } : null;
+    return { kind: 'off', name: p.name, title: t, what: p.what, last: l };
   }
 
   /** gl.cold.fyi/watch: every live room, labelled "UNIT 01 · MAIN ROOM". ?room= / ?unit= pick one. */
@@ -111,6 +141,6 @@ const Finder = (() => {
         text: (typeof b.label === 'string' && /^UNIT \d{2}$/.test(b.label) ? b.label + ' · ' : '') + String(b.room || b.name || 'LIVE').toUpperCase() }));
   }
 
-  return { route, rooms, parse, tokenBody, entry, title, ROLES };
+  return { route, rooms, parse, tokenBody, entry, title, last, ago, ROLES };
 })();
 if (typeof module !== 'undefined') module.exports = Finder;
